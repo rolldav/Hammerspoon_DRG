@@ -51,6 +51,60 @@ local WATCHERS = {
 }
 
 -------------------------------
+-- 🧹 CLEANUP GLOBAL
+-------------------------------
+-- Fonction cleanup pour arrêt propre des watchers avant reload
+local function _cleanup()
+    local stopped = {}
+
+    if WATCHERS.autoCloser then
+        WATCHERS.autoCloser:stop()
+        table.insert(stopped, "autoCloser")
+    end
+    if WATCHERS.extDebounce then
+        WATCHERS.extDebounce:stop()
+        table.insert(stopped, "extDebounce")
+    end
+    if WATCHERS.extWatcher then
+        WATCHERS.extWatcher:stop()
+        table.insert(stopped, "extWatcher")
+    end
+    if WATCHERS.wifiWatcher then
+        WATCHERS.wifiWatcher:stop()
+        table.insert(stopped, "wifiWatcher")
+    end
+    if WATCHERS.inetWatcher then
+        WATCHERS.inetWatcher:stop()
+        table.insert(stopped, "inetWatcher")
+    end
+    if WATCHERS.micPollTimer then
+        WATCHERS.micPollTimer:stop()
+        table.insert(stopped, "micPollTimer")
+    end
+
+    -- Claude Sleep Protection cleanup
+    if CLAUDE and CLAUDE.pollTimer then
+        CLAUDE.pollTimer:stop()
+        table.insert(stopped, "claudePollTimer")
+    end
+    if CLAUDE and CLAUDE.sleepWatcher then
+        CLAUDE.sleepWatcher:stop()
+        table.insert(stopped, "claudeSleepWatcher")
+    end
+    if CLAUDE and CLAUDE.menubar then
+        CLAUDE.menubar:delete()
+    end
+    -- Reset caffeinate state
+    pcall(function()
+        hs.caffeinate.set("displayIdle", false)
+        hs.caffeinate.set("systemIdle", false)
+    end)
+
+    log.i("Cleanup: " .. #stopped .. " watchers arrêtés")
+    return stopped
+end
+
+-------------------------------
 -- 🔔 TOASTS (style + helper) - CORRIGÉ + DEBOUNCE
 -------------------------------
 -- Configuration du style par défaut
@@ -580,6 +634,158 @@ end):start()
 hs.hotkey.bind(CFG.hyper, "N", function() flushDNS("manuel") end)
 
 -------------------------------
+-- ☕ Claude Code Sleep Protection
+-------------------------------
+--[[
+  Empêche la mise en veille quand Claude Code est actif.
+  - Polling toutes les 30s pour détecter process claude
+  - Menubar indicator (☕ = sleep bloqué)
+  - Alerte sonore si tentative de sleep avec Claude actif
+  - Auto-désactivation quand Claude fermé
+]]--
+
+local CLAUDE = {
+    pollTimer = nil,
+    pollInterval = 30,        -- Vérifier toutes les 30s
+    menubar = nil,
+    sleepWatcher = nil,
+    isBlocking = false,
+    processPatterns = {
+        "claude",             -- Claude Code CLI
+        "claude%-code",       -- Variante avec tiret
+    },
+}
+
+-- Détecte si un process Claude est actif
+local function _claudeRunning()
+    for _, pattern in ipairs(CLAUDE.processPatterns) do
+        local output, status = hs.execute("pgrep -f '" .. pattern .. "' 2>/dev/null")
+        if status and output and output ~= "" then
+            return true
+        end
+    end
+    return false
+end
+
+-- Met à jour l'état caffeinate + menubar
+local function _updateClaudeProtection()
+    local running = _claudeRunning()
+
+    if running and not CLAUDE.isBlocking then
+        -- Activer protection
+        hs.caffeinate.set("displayIdle", true)
+        hs.caffeinate.set("systemIdle", true)
+        CLAUDE.isBlocking = true
+
+        if CLAUDE.menubar then
+            CLAUDE.menubar:setTitle("☕")
+            CLAUDE.menubar:setTooltip("Sleep bloqué — Claude Code actif")
+        end
+
+        toast("☕ Sleep bloqué (Claude actif)", 1.2, nil, "claude_sleep")
+        log.i("Claude Code détecté — sleep bloqué")
+
+    elseif not running and CLAUDE.isBlocking then
+        -- Désactiver protection
+        hs.caffeinate.set("displayIdle", false)
+        hs.caffeinate.set("systemIdle", false)
+        CLAUDE.isBlocking = false
+
+        if CLAUDE.menubar then
+            CLAUDE.menubar:setTitle("")
+            CLAUDE.menubar:setTooltip("")
+        end
+
+        toast("😴 Sleep autorisé (Claude fermé)", 1.2, nil, "claude_sleep")
+        log.i("Claude Code fermé — sleep autorisé")
+    end
+end
+
+-- Watcher pour intercepter tentative de sleep
+local function _setupSleepWatcher()
+    if CLAUDE.sleepWatcher then
+        CLAUDE.sleepWatcher:stop()
+        CLAUDE.sleepWatcher = nil
+    end
+
+    CLAUDE.sleepWatcher = hs.caffeinate.watcher.new(function(event)
+        if event == hs.caffeinate.watcher.systemWillSleep then
+            if _claudeRunning() then
+                -- Annuler le sleep
+                hs.caffeinate.declareUserActivity()
+
+                -- Alerte visuelle + sonore
+                toast("⚠️ CLAUDE CODE ACTIF — Sleep annulé!", 4, nil, "claude_warning")
+                hs.sound.getByName("Basso"):play()
+
+                -- Notification système
+                hs.notify.new({
+                    title = "Hammerspoon — Claude Code",
+                    informativeText = "Mise en veille bloquée. Sauvegarde ta session avant de fermer.",
+                    withdrawAfter = 10
+                }):send()
+
+                log.w("Tentative sleep bloquée — Claude Code actif")
+            end
+        end
+    end):start()
+end
+
+-- Initialisation
+local function _initClaudeProtection()
+    -- Menubar
+    CLAUDE.menubar = hs.menubar.new()
+    if CLAUDE.menubar then
+        CLAUDE.menubar:setTitle("")
+        CLAUDE.menubar:setClickCallback(function()
+            local status = CLAUDE.isBlocking
+                and "☕ Sleep BLOQUÉ (Claude actif)"
+                or "😴 Sleep autorisé"
+            toast(status, 1.5, nil, "claude_status")
+        end)
+    end
+
+    -- Sleep watcher
+    _setupSleepWatcher()
+
+    -- Polling timer
+    if CLAUDE.pollTimer then
+        CLAUDE.pollTimer:stop()
+        CLAUDE.pollTimer = nil
+    end
+    CLAUDE.pollTimer = hs.timer.doEvery(CLAUDE.pollInterval, _updateClaudeProtection)
+
+    -- Check initial
+    _updateClaudeProtection()
+
+    log.i(string.format("Claude Sleep Protection activé (poll: %ds)", CLAUDE.pollInterval))
+end
+
+-- Démarrage
+_initClaudeProtection()
+
+-- Hotkey pour toggle manuel (Hyper+C)
+hs.hotkey.bind(CFG.hyper, "C", function()
+    if CLAUDE.isBlocking then
+        -- Force désactivation
+        hs.caffeinate.set("displayIdle", false)
+        hs.caffeinate.set("systemIdle", false)
+        CLAUDE.isBlocking = false
+        if CLAUDE.menubar then CLAUDE.menubar:setTitle("") end
+        toast("😴 Sleep forcé (manuel)", 1.2)
+        log.i("Claude protection désactivée manuellement")
+    else
+        -- Force activation
+        hs.caffeinate.set("displayIdle", true)
+        hs.caffeinate.set("systemIdle", true)
+        CLAUDE.isBlocking = true
+        if CLAUDE.menubar then CLAUDE.menubar:setTitle("☕") end
+        toast("☕ Sleep bloqué (manuel)", 1.2)
+        log.i("Claude protection activée manuellement")
+    end
+end)
+
+-------------------------------
 -- 🔗 Raycast ⇄ Hammerspoon (URL + CLI) - SÉCURISÉ (Phase 3 Step 9)
 -------------------------------
 local function _trim(s) return (s or ""):gsub("^%s+", ""):gsub("%s+$", "") end
@@ -735,8 +941,12 @@ end)
 -- 🔁 Reload + diagnostics
 -------------------------------
 hs.hotkey.bind(CFG.hyper, "R", function()
-    toast("Reload…", 0.8)
-    hs.reload()
+    local stopped = _cleanup()
+    toast("Cleanup: " .. #stopped .. " watchers", 0.5)
+    hs.timer.doAfter(0.3, function()
+        toast("Reload…", 0.5)
+        hs.reload()
+    end)
 end)
 
 hs.hotkey.bind(CFG.hyper, "Z", function()
@@ -796,6 +1006,33 @@ hs.hotkey.bind(CFG.hyper, "D", function()
     -- CLI binary
     local cli_exists = hs.fs.attributes("/usr/local/bin/hs") and "Installed ✅" or "Not installed ❌"
     table.insert(diag, string.format("  CLI Binary: %s", cli_exists))
+
+    -- Watchers status
+    table.insert(diag, "\n⏱️  Watchers Status:")
+    local watcherStatus = {
+        { name = "autoCloser", ref = WATCHERS.autoCloser },
+        { name = "extDebounce", ref = WATCHERS.extDebounce },
+        { name = "extWatcher", ref = WATCHERS.extWatcher },
+        { name = "wifiWatcher", ref = WATCHERS.wifiWatcher },
+        { name = "inetWatcher", ref = WATCHERS.inetWatcher },
+        { name = "micPollTimer", ref = WATCHERS.micPollTimer },
+        { name = "claudePollTimer", ref = CLAUDE and CLAUDE.pollTimer },
+        { name = "claudeSleepWatcher", ref = CLAUDE and CLAUDE.sleepWatcher },
+    }
+    for _, w in ipairs(watcherStatus) do
+        local status = w.ref and "✅ Active" or "❌ Inactive"
+        table.insert(diag, string.format("  %s: %s", w.name, status))
+    end
+
+    -- Claude Sleep Protection status
+    table.insert(diag, "\n☕ Claude Sleep Protection:")
+    if CLAUDE then
+        local blocking = CLAUDE.isBlocking and "✅ Sleep BLOQUÉ" or "😴 Sleep autorisé"
+        table.insert(diag, string.format("  État: %s", blocking))
+        table.insert(diag, string.format("  Poll interval: %ds", CLAUDE.pollInterval))
+    else
+        table.insert(diag, "  ❌ Non initialisé")
+    end
 
     -- Output
     local output = table.concat(diag, "\n")

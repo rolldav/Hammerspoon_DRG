@@ -1,0 +1,53 @@
+-- Busted Configuration for Hammerspoon Project
+-- Documentation: https://lunarmodules.github.io/busted/
+
+return {
+    -- Default output format
+    default = {
+        -- Output formatter: spec, tap, junit, json, etc.
+        output = "spec",
+
+        -- Pattern to find test files
+        pattern = "_spec%.lua$",
+
+        -- Directory to search for tests
+        ROOT = { "tests/" },
+
+        -- Recursive search
+        recursive = true,
+
+        -- Verbose output
+        verbose = true,
+
+        -- Coverage settings
+        coverage = false,  -- Enable with --coverage flag
+
+        -- Shuffle tests
+        shuffle = false,
+
+        -- Repeat count (useful for flaky tests)
+        ["repeat"] = 1,
+    },
+
+    -- Coverage output
+    coverage = {
+        output = "coverage",
+        coverage = true,
+        verbose = false,
+    },
+
+    -- Continuous Integration mode
+    ci = {
+        output = "junit",
+        ["output-file"] = "test-results.xml",
+        verbose = false,
+        coverage = true,
+    },
+
+    -- Watch mode (auto-run on file changes)
+    watch = {
+        output = "spec",
+        verbose = true,
+        ["suppress-pending"] = true,
+    },
+}
