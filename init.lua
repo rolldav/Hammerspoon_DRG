@@ -377,33 +377,32 @@ end
 
 local STATE = { attached = nil }
 
--- AMÉLIORÉ: Toast avec nom d'écran et état DockLock
+-- SIMPLIFIÉ: Déplacement fenêtres uniquement (Orion + Brave)
+-- DockLock/BetterDisplay: utiliser hotkeys manuels Hyper+L/K si besoin
 local function _onAttach()
     local tgt = _bestExternal() or hs.screen.primaryScreen()
     local screenName = tgt:name() or "Externe"
 
+    -- Sauvegarder UUID pour référence
     if tgt and tgt.getUUID then hs.settings.set(CFG.settings_key_uuid, tgt:getUUID()) end
-    _enableDockOn(tgt)
-    _launchBD(tgt)
 
     toast("🔌 Écran connecté: " .. screenName, 1.2, tgt)
-    toast("🔒 DockLock activé", 0.8, tgt)
+    dlog.i("Attach: écran externe détecté - " .. screenName)
 
-    dlog.i("Attach: DockLock ON sur " .. screenName .. ", BD lancé")
+    -- Déplacer fenêtres navigateurs vers écran externe
+    local movedOrion = _moveOrionWindows(tgt)
+    local movedBrave = _moveBraveWindows(tgt)
+    local totalMoved = movedOrion + movedBrave
 
-    local moved = _moveOrionWindows(tgt)
-    if moved > 0 then toast(("🌐 Orion → " .. screenName .. " (%d)"):format(moved), 1, tgt) end
+    if totalMoved > 0 then
+        toast(("🌐 Navigateurs → %s (%d)"):format(screenName, totalMoved), 1, tgt)
+        dlog.i(("Fenêtres déplacées: Orion=%d, Brave=%d"):format(movedOrion, movedBrave))
+    end
 end
 
 local function _onDetach()
-    _dl("disableDockLock")
-    hs.timer.doAfter(0.1, function() _dl("quit") end)
-    _quitBD(hs.screen.mainScreen())
-
     toast("🔌 Écran débranché", 1)
-    toast("🔓 DockLock désactivé", 0.8)
-
-    dlog.i("Detach: DockLock OFF, BD fermé")
+    dlog.i("Detach: écran externe déconnecté")
 end
 
 -- AMÉLIORÉ: Paramètre force pour bootstrap (Phase 3 Step 8)
