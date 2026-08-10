@@ -377,8 +377,7 @@ end
 
 local STATE = { attached = nil }
 
--- SIMPLIFIÉ: Déplacement fenêtres uniquement (Orion + Brave)
--- DockLock/BetterDisplay: utiliser hotkeys manuels Hyper+L/K si besoin
+-- Écran externe: activer BetterDisplay à la demande, puis déplacer les fenêtres.
 local function _onAttach()
     local tgt = _bestExternal() or hs.screen.primaryScreen()
     local screenName = tgt:name() or "Externe"
@@ -388,6 +387,9 @@ local function _onAttach()
 
     toast("🔌 Écran connecté: " .. screenName, 1.2, tgt)
     dlog.i("Attach: écran externe détecté - " .. screenName)
+
+    _launchBD(tgt)
+    _enableDockOn(tgt)
 
     -- Déplacer fenêtres navigateurs vers écran externe
     local movedOrion = _moveOrionWindows(tgt)
@@ -403,17 +405,28 @@ end
 local function _onDetach()
     toast("🔌 Écran débranché", 1)
     dlog.i("Detach: écran externe déconnecté")
+    _dl("disableDockLock")
+    hs.timer.doAfter(0.1, function() _dl("quit") end)
+    _quitBD(hs.screen.mainScreen())
 end
 
 -- AMÉLIORÉ: Paramètre force pour bootstrap (Phase 3 Step 8)
 local function _handleScreens(force)
     local now = _bestExternal() ~= nil
 
-    -- Bootstrap initial: si force=true et écran présent, activer immédiatement
+    -- Bootstrap initial: appliquer l'état réel pour éviter un BetterDisplay résiduel.
     if STATE.attached == nil then
         if force and now then
             _onAttach()  -- Force activation DockLock au démarrage
             dlog.i("Bootstrap: DockLock forcé (écran externe déjà présent)")
+        elseif force and not now and _bdRunning() then
+            _quitBD(hs.screen.mainScreen())
+            dlog.i("Bootstrap: BetterDisplay fermé (aucun écran externe)")
+        end
+        if force and not now then
+            _dl("disableDockLock")
+            hs.timer.doAfter(0.1, function() _dl("quit") end)
+            dlog.i("Bootstrap: DockLock Plus fermé (aucun écran externe)")
         end
         STATE.attached = now
         return

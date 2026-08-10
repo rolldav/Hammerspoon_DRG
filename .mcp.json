@@ -9,27 +9,24 @@
         "/Users/drg/.hammerspoon"
       ]
     },
-    "github": {
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-github"],
-      "env": {
-        "GITHUB_PERSONAL_ACCESS_TOKEN": "op://Private/GitHub Personal Access Token/credential"
-      }
-    },
     "memory": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-memory"]
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-memory"
+      ]
     },
     "sequential-thinking": {
       "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-sequential-thinking"]
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-sequential-thinking"
+      ]
     },
     "context7": {
-      "command": "npx",
-      "args": ["-y", "mcp-context7"],
-      "env": {
-        "CONTEXT7_API_KEY": "op://Private/Context7 API/credential"
-      }
+      "command": "/Users/drg/bin/context7-mcp.sh",
+      "args": []
     }
-  }
+  },
+  "_comment": "context7: wrapper unifié (Keychain) — claude-context global"
 }
